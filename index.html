@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantajudo</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+ body{font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:16px;max-width:480px;margin:auto}
+ h1{color:#38bdf8}
+ input,button{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:0;font-size:16px;box-sizing:border-box}
+ input{background:#1e293b;color:#f8fafc}
+ button{background:#38bdf8;color:#0f172a;font-weight:bold}
+ .card{background:#1e293b;padding:12px;border-radius:8px;margin:8px 0}
+ .hidden{display:none}
+ small{color:#94a3b8}
+</style>
+</head>
+<body>
+<h1>🥋 Fantajudo</h1>
+
+<div id="login">
+ <p>Entra con la tua email: ti mandiamo un link.</p>
+ <input id="email" type="email" placeholder="la tua email">
+ <button onclick="accedi()">Entra</button>
+ <small id="msg"></small>
+</div>
+
+<div id="home" class="hidden">
+ <div class="card">
+  <b>Crea una stanza</b>
+  <input id="nomeStanza" placeholder="Nome della stanza">
+  <button onclick="creaStanza()">Crea</button>
+ </div>
+ <div class="card">
+  <b>Entra con un codice</b>
+  <input id="codice" placeholder="Codice stanza">
+  <button onclick="entraStanza()">Entra</button>
+ </div>
+ <div class="card">
+  <b>Le mie stanze</b>
+  <div id="stanze"></div>
+ </div>
+ <button onclick="esci()">Esci</button>
+ <small id="msg2"></small>
+</div>
+
+<script>
+const SUPABASE_URL = 'INCOLLA_QUI_IL_TUO_URL';
+const SUPABASE_KEY = 'INCOLLA_QUI_LA_CHIAVE_ANON';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+async function accedi(){
+ const email = document.getElementById('email').value;
+ const {error} = await db.auth.signInWithOtp({email, options:{emailRedirectTo: location.href}});
+ document.getElementById('msg').textContent = error ? error.message : 'Controlla la mail e tocca il link.';
+}
+
+async function esci(){ await db.auth.signOut(); location.reload(); }
+
+function codiceCasuale(){ return Math.random().toString(36).slice(2,8).toUpperCase(); }
+
+async function creaStanza(){
+ const name = document.getElementById('nomeStanza').value;
+ const code = codiceCasuale();
+ const {data:{user}} = await db.auth.getUser();
+ let r = await db.from('rooms').insert({code, name, owner_id:user.id});
+ if(r.error) return mostra(r.error.message);
+ r = await db.from('members').insert({room_code:code, user_id:user.id});
+ if(r.error) return mostra(r.error.message);
+ mostra('Stanza creata. Codice: ' + code);
+ caricaStanze();
+}
+
+async function entraStanza(){
+ const code = document.getElementById('codice').value.trim().toUpperCase();
+ const {data:{user}} = await db.auth.getUser();
+ const r = await db.from('members').insert({room_code:code, user_id:user.id});
+ mostra(r.error ? r.error.message : 'Sei dentro!');
+ caricaStanze();
+}
+
+async function caricaStanze(){
+ const {data} = await db.from('members').select('room_code');
+ document.getElementById('stanze').innerHTML = (data||[]).map(m=>'<div>'+m.room_code+'</div>').join('') || '<small>Nessuna stanza</small>';
+}
+
+function mostra(t){ document.getElementById('msg2').textContent = t; }
+
+async function avvia(){
+ const {data:{session}} = await db.auth.getSession();
+ if(session){
+  document.getElementById('login').classList.add('hidden');
+  document.getElementById('home').classList.remove('hidden');
+  caricaStanze();
+ }
+}
+avvia();
+</script>
+</body>
+</html>
