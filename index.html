@@ -64,7 +64,7 @@ async function creaStanza(){
  const name = document.getElementById('nomeStanza').value;
  const code = codiceCasuale();
  const {data:{user}} = await db.auth.getUser();
- let r = await db.from('rooms').insert({code, name, owner_id:user.id});
+ let r = await db.from('rooms').insert({code, name, owner:user.id});
  if(r.error) return mostra(r.error.message);
  r = await db.from('members').insert({room_code:code, user_id:user.id});
  if(r.error) return mostra(r.error.message);
