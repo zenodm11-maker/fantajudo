@@ -11,7 +11,10 @@
  input,button{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:0;font-size:16px;box-sizing:border-box}
  input{background:#1e293b;color:#f8fafc}
  button{background:#38bdf8;color:#0f172a;font-weight:bold}
+ button.sec{background:#334155;color:#f8fafc}
  .card{background:#1e293b;padding:12px;border-radius:8px;margin:8px 0}
+ .row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #334155}
+ .row button{width:auto;padding:6px 12px;margin:0}
  .hidden{display:none}
  small{color:#94a3b8}
 </style>
@@ -41,14 +44,37 @@
   <b>Le mie stanze</b>
   <div id="stanze"></div>
  </div>
- <button onclick="esci()">Esci</button>
+ <button class="sec" onclick="esci()">Esci</button>
  <small id="msg2"></small>
+</div>
+
+<div id="stanza" class="hidden">
+ <button class="sec" onclick="tornaHome()">← Indietro</button>
+ <h2 id="titoloStanza"></h2>
+ <small id="codiceStanza"></small>
+ <div class="card">
+  <b>I miei atleti</b>
+  <div id="miei"></div>
+ </div>
+ <div class="card">
+  <b>Atleti disponibili</b>
+  <div id="atleti"></div>
+ </div>
+ <div class="card">
+  <b>Partecipanti</b>
+  <div id="partecipanti"></div>
+ </div>
+ <small id="msg3"></small>
 </div>
 
 <script>
 const SUPABASE_URL = 'https://xreazotxxbclphdgwrmm.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhyZWF6b3R4eGJjbHBoZGd3cm1tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3OTkxNDksImV4cCI6MjExMzM3NTE0OX0.8O5iqJI8C05Z2Lhgrt9S5jjO7nbtmfL4sU8WjSTI0zY';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let utente = null;
+let stanzaCorrente = null;
+let miaSelezione = [];
 
 async function accedi(){
  const email = document.getElementById('email').value;
@@ -60,13 +86,15 @@ async function esci(){ await db.auth.signOut(); location.reload(); }
 
 function codiceCasuale(){ return Math.random().toString(36).slice(2,8).toUpperCase(); }
 
+function mostra(t){ document.getElementById('msg2').textContent = t; }
+function mostra3(t){ document.getElementById('msg3').textContent = t; }
+
 async function creaStanza(){
  const name = document.getElementById('nomeStanza').value;
  const code = codiceCasuale();
- const {data:{user}} = await db.auth.getUser();
- let r = await db.from('rooms').insert({code, name, owner:user.id});
+ let r = await db.from('rooms').insert({code, name, owner:utente.id});
  if(r.error) return mostra(r.error.message);
- r = await db.from('members').insert({room_code:code, user_id:user.id});
+ r = await db.from('members').insert({room_code:code, user_id:utente.id});
  if(r.error) return mostra(r.error.message);
  mostra('Stanza creata. Codice: ' + code);
  caricaStanze();
@@ -74,22 +102,74 @@ async function creaStanza(){
 
 async function entraStanza(){
  const code = document.getElementById('codice').value.trim().toUpperCase();
- const {data:{user}} = await db.auth.getUser();
- const r = await db.from('members').insert({room_code:code, user_id:user.id});
+ const r = await db.from('members').insert({room_code:code, user_id:utente.id});
  mostra(r.error ? r.error.message : 'Sei dentro!');
  caricaStanze();
 }
 
 async function caricaStanze(){
- const {data} = await db.from('members').select('room_code');
- document.getElementById('stanze').innerHTML = (data||[]).map(m=>'<div>'+m.room_code+'</div>').join('') || '<small>Nessuna stanza</small>';
+ const {data} = await db.from('members').select('room_code').eq('user_id', utente.id);
+ const el = document.getElementById('stanze');
+ el.innerHTML = '';
+ (data||[]).forEach(m=>{
+  const b = document.createElement('button');
+  b.className = 'sec';
+  b.textContent = m.room_code;
+  b.onclick = ()=>apriStanza(m.room_code);
+  el.appendChild(b);
+ });
+ if(!(data||[]).length) el.innerHTML = '<small>Nessuna stanza</small>';
 }
 
-function mostra(t){ document.getElementById('msg2').textContent = t; }
+async function apriStanza(code){
+ stanzaCorrente = code;
+ document.getElementById('home').classList.add('hidden');
+ document.getElementById('stanza').classList.remove('hidden');
+ const {data:room} = await db.from('rooms').select('name').eq('code', code).maybeSingle();
+ document.getElementById('titoloStanza').textContent = room ? room.name : code;
+ document.getElementById('codiceStanza').textContent = 'Codice per invitare gli amici: ' + code;
+ await caricaStanza();
+}
+
+function tornaHome(){
+ stanzaCorrente = null;
+ document.getElementById('stanza').classList.add('hidden');
+ document.getElementById('home').classList.remove('hidden');
+ caricaStanze();
+}
+
+async function caricaStanza(){
+ const {data:mem} = await db.from('members').select('user_id, sel, cap').eq('room_code', stanzaCorrente);
+ const mio = (mem||[]).find(m=>m.user_id===utente.id);
+ miaSelezione = (mio && mio.sel) ? mio.sel : [];
+
+ const {data:res} = await db.from('results').select('athlete_id');
+ const tutti = [...new Set((res||[]).map(r=>r.athlete_id))];
+
+ const elMiei = document.getElementById('miei');
+ elMiei.innerHTML = miaSelezione.map(a=>'<div class="row"><span>'+a+'</span><button onclick="togli(\''+a+'\')">Togli</button></div>').join('') || '<small>Non hai ancora scelto nessuno</small>';
+
+ const elAtleti = document.getElementById('atleti');
+ const liberi = tutti.filter(a=>!miaSelezione.includes(a));
+ elAtleti.innerHTML = liberi.map(a=>'<div class="row"><span>'+a+'</span><button onclick="aggiungi(\''+a+'\')">Scegli</button></div>').join('') || '<small>Nessun atleta disponibile ancora</small>';
+
+ const elPart = document.getElementById('partecipanti');
+ elPart.innerHTML = (mem||[]).map(m=>'<div class="row"><span>'+m.user_id.slice(0,8)+'</span><span>'+((m.sel||[]).length)+' atleti</span></div>').join('');
+}
+
+async function salvaSelezione(){
+ const r = await db.from('members').update({sel:miaSelezione}).eq('room_code', stanzaCorrente).eq('user_id', utente.id);
+ if(r.error) mostra3(r.error.message); else mostra3('');
+ await caricaStanza();
+}
+
+async function aggiungi(a){ if(!miaSelezione.includes(a)){ miaSelezione = [...miaSelezione, a]; await salvaSelezione(); } }
+async function togli(a){ miaSelezione = miaSelezione.filter(x=>x!==a); await salvaSelezione(); }
 
 async function avvia(){
  const {data:{session}} = await db.auth.getSession();
  if(session){
+  utente = session.user;
   document.getElementById('login').classList.add('hidden');
   document.getElementById('home').classList.remove('hidden');
   caricaStanze();
